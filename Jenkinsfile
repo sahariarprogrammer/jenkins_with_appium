@@ -22,6 +22,12 @@ pipeline {
             }
         }
 
+        stage('Check Device') {
+            steps {
+                bat 'adb devices'
+            }
+        }
+
         stage('Start Appium Server') {
             steps {
                 bat 'start /B appium'
@@ -39,7 +45,7 @@ pipeline {
     post {
 
         always {
-            echo 'Cleaning up Appium process...'
+            echo 'Cleaning up Appium server...'
             bat 'taskkill /IM node.exe /F'
         }
 
