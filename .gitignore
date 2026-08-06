@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+
+# Reports
+allure-results/
+allure-report/
+htmlcov/
+coverage.xml
+
+# Logs
+logs/
+*.log
+
+# Screenshots
+screenshots/
+
+# Build artifacts
+build/
+dist/
+
+# Environment files
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
