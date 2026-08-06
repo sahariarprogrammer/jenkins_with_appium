@@ -41,6 +41,13 @@ pipeline {
             }
         }
 
+        stage('Check Java') {
+            steps {
+                bat 'echo %JAVA_HOME%'
+                bat 'java -version'
+            }
+        }
+
         stage('Generate Allure Report') {
             steps {
                 allure([
