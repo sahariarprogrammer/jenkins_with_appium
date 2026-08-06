@@ -37,7 +37,7 @@ pipeline {
 
         stage('Run Appium Test') {
             steps {
-                bat '.venv\\Scripts\\python -m pytest -v --junitxml=test-results.xml'
+                bat '.venv\\Scripts\\python -m pytest -v --junitxml=test-results.xml --alluredir=allure-results'
             }
         }
     }
@@ -45,8 +45,10 @@ pipeline {
     post {
         always {
             junit 'test-results.xml'
+            archiveArtifacts artifacts: 'allure-results/**', fingerprint: true
             echo 'Cleaning up Appium server...'
             bat 'taskkill /IM node.exe /F'
         }
     }
 }
+
