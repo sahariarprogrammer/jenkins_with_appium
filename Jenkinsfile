@@ -37,17 +37,16 @@ pipeline {
 
         stage('Run Appium Test') {
             steps {
-                bat '.venv\\Scripts\\python -m pytest -v'
+                bat '.venv\\Scripts\\python -m pytest -v --junitxml=test-results.xml'
             }
         }
     }
 
     post {
-
         always {
+            junit 'test-results.xml'
             echo 'Cleaning up Appium server...'
             bat 'taskkill /IM node.exe /F'
         }
-
     }
 }
