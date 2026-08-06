@@ -9,15 +9,6 @@ pipeline {
             }
         }
 
-        stage('Verify Tools') {
-            steps {
-                bat 'python --version'
-                bat 'git --version'
-                bat 'appium -v'
-                bat 'adb version'
-            }
-        }
-
         stage('Create Virtual Environment') {
             steps {
                 bat 'python -m venv .venv'
@@ -31,10 +22,26 @@ pipeline {
             }
         }
 
-        stage('Run Test') {
+        stage('Start Appium Server') {
+            steps {
+                bat 'start /B appium'
+                sleep(time: 10, unit: 'SECONDS')
+            }
+        }
+
+        stage('Run Appium Test') {
             steps {
                 bat '.venv\\Scripts\\python -m pytest -v'
             }
         }
+    }
+
+    post {
+
+        always {
+            echo 'Cleaning up Appium process...'
+            bat 'taskkill /IM node.exe /F'
+        }
+
     }
 }
