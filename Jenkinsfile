@@ -49,7 +49,30 @@ pipeline {
         stage('Start Appium Server') {
             steps {
                 bat 'start /B appium'
-                sleep(time: 10, unit: 'SECONDS')
+
+                script {
+                    def ready = false
+
+                    for (int i = 1; i <= 30; i++) {
+                        def result = bat(
+                            script: 'curl http://127.0.0.1:4723/status',
+                            returnStatus: true
+                        )
+
+                        if (result == 0) {
+                            echo "Appium server is ready"
+                            ready = true
+                            break
+                        }
+
+                        echo "Waiting for Appium... attempt ${i}/30"
+                        sleep(time: 2, unit: 'SECONDS')
+                    }
+
+                    if (!ready) {
+                        error "Appium server did not start within timeout"
+                    }
+                }
             }
         }
 
