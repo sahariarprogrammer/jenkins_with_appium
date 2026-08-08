@@ -48,19 +48,22 @@ pipeline {
 
         stage('Start Appium Server') {
             steps {
-                bat 'start /B appium'
+                powershell '''
+                    Start-Process appium.cmd -ArgumentList "--port 4723"
+                '''
 
                 script {
                     def ready = false
 
                     for (int i = 1; i <= 30; i++) {
+
                         def result = bat(
                             script: 'curl http://127.0.0.1:4723/status',
                             returnStatus: true
                         )
 
                         if (result == 0) {
-                            echo "Appium server is ready"
+                            echo 'Appium server is ready'
                             ready = true
                             break
                         }
@@ -70,7 +73,7 @@ pipeline {
                     }
 
                     if (!ready) {
-                        error "Appium server did not start within timeout"
+                        error 'Appium server did not become ready.'
                     }
                 }
             }
@@ -95,13 +98,34 @@ pipeline {
 
     post {
         always {
+
             junit 'test-results.xml'
 
-            archiveArtifacts artifacts: 'allure-results/**', fingerprint: true
+            archiveArtifacts(
+                artifacts: 'allure-results/**',
+                fingerprint: true
+            )
 
             echo 'Cleaning up Appium server...'
 
-            bat 'taskkill /IM node.exe /F'
+            powershell '''
+                $connection = Get-NetTCPConnection `
+                    -LocalPort 4723 `
+                    -State Listen `
+                    -ErrorAction SilentlyContinue
+
+                if ($connection) {
+
+                    $pid = $connection[0].OwningProcess
+
+                    Write-Host "Stopping Appium process: $pid"
+
+                    Stop-Process -Id $pid -Force
+                }
+                else {
+                    Write-Host "Appium server is not running."
+                }
+            '''
         }
     }
 }
