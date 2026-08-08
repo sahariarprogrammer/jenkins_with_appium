@@ -116,11 +116,11 @@ pipeline {
 
                 if ($connection) {
 
-                    $pid = $connection[0].OwningProcess
+                    $appiumPid = $connection[0].OwningProcess
 
-                    Write-Host "Stopping Appium process: $pid"
+                    Write-Host "Stopping Appium process: $appiumPid"
 
-                    Stop-Process -Id $pid -Force
+                    Stop-Process -Id $appiumPid -Force
                 }
                 else {
                     Write-Host "Appium server is not running."
