@@ -61,22 +61,42 @@ pipeline {
 
                             Start-Process appium.cmd -ArgumentList "--port $port"
 
-                            Start-Sleep -Seconds 3
+                            # Give Appium up to 15 seconds to start
+                            for ($wait = 1; $wait -le 15; $wait++) {
 
+                                Start-Sleep -Seconds 1
+
+                                $connection = Get-NetTCPConnection `
+                                    -LocalPort $port `
+                                    -State Listen `
+                                    -ErrorAction SilentlyContinue
+
+                                if ($connection) {
+                                    Write-Host "Appium server is ready on port $port"
+                                    $started = $true
+                                    break
+                                }
+                            }
+
+                            if ($started) {
+                                break
+                            }
+
+                            Write-Host "Appium failed to start on port $port"
+
+                            # Stop only the process using this Appium port
                             $connection = Get-NetTCPConnection `
                                 -LocalPort $port `
                                 -State Listen `
                                 -ErrorAction SilentlyContinue
 
                             if ($connection) {
-                                Write-Host "Appium server is ready on port $port"
-                                $started = $true
-                                break
+                                $appiumPid = $connection[0].OwningProcess
+
+                                Write-Host "Stopping failed Appium process: $appiumPid"
+
+                                Stop-Process -Id $appiumPid -Force
                             }
-
-                            Write-Host "Appium failed to start on port $port"
-
-                            taskkill /IM node.exe /F 2>$null
 
                             Start-Sleep -Seconds 2
                         }
@@ -141,6 +161,8 @@ pipeline {
                         Write-Host "Appium server on port ${port} is not running."
                     }
                 }
+
+                Write-Host "Appium cleanup completed."
             '''
         }
     }
