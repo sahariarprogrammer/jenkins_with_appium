@@ -46,38 +46,49 @@ pipeline {
             }
         }
 
-        stage('Start Appium Server') {
+        stage('Start Appium Servers') {
             steps {
                 powershell '''
-                    Start-Process appium.cmd -ArgumentList "--port 4723"
-                '''
+                    $ports = @(4723, 4725)
 
-                script {
-                    def ready = false
+                    foreach ($port in $ports) {
 
-                    for (int i = 1; i <= 30; i++) {
+                        $started = $false
 
-                        def result = bat(
-                            script: 'curl http://127.0.0.1:4723/status',
-                            returnStatus: true
-                        )
+                        for ($attempt = 1; $attempt -le 3; $attempt++) {
 
-                        if (result == 0) {
-                            echo 'Appium server is ready'
-                            ready = true
-                            break
+                            Write-Host "Starting Appium on port $port - Attempt $attempt"
+
+                            Start-Process appium.cmd -ArgumentList "--port $port"
+
+                            Start-Sleep -Seconds 3
+
+                            $connection = Get-NetTCPConnection `
+                                -LocalPort $port `
+                                -State Listen `
+                                -ErrorAction SilentlyContinue
+
+                            if ($connection) {
+                                Write-Host "Appium server is ready on port $port"
+                                $started = $true
+                                break
+                            }
+
+                            Write-Host "Appium failed to start on port $port"
+
+                            taskkill /IM node.exe /F 2>$null
+
+                            Start-Sleep -Seconds 2
                         }
 
-                        echo "Waiting for Appium... attempt ${i}/30"
-                        sleep(time: 2, unit: 'SECONDS')
+                        if (-not $started) {
+                            throw "Appium failed after 3 attempts on port $port."
+                        }
                     }
-
-                    if (!ready) {
-                        error 'Appium server did not become ready.'
-                    }
-                }
+                '''
             }
         }
+
 
         stage('Run Appium Test') {
             steps {
@@ -106,24 +117,29 @@ pipeline {
                 fingerprint: true
             )
 
-            echo 'Cleaning up Appium server...'
+            echo 'Cleaning up Appium servers...'
 
             powershell '''
-                $connection = Get-NetTCPConnection `
-                    -LocalPort 4723 `
-                    -State Listen `
-                    -ErrorAction SilentlyContinue
+                $ports = @(4723, 4725)
 
-                if ($connection) {
+                foreach ($port in $ports) {
 
-                    $appiumPid = $connection[0].OwningProcess
+                    $connection = Get-NetTCPConnection `
+                        -LocalPort $port `
+                        -State Listen `
+                        -ErrorAction SilentlyContinue
 
-                    Write-Host "Stopping Appium process: $appiumPid"
+                    if ($connection) {
 
-                    Stop-Process -Id $appiumPid -Force
-                }
-                else {
-                    Write-Host "Appium server is not running."
+                        $appiumPid = $connection[0].OwningProcess
+
+                        Write-Host "Stopping Appium process on port ${port}: $appiumPid"
+
+                        Stop-Process -Id $appiumPid -Force
+                    }
+                    else {
+                        Write-Host "Appium server on port ${port} is not running."
+                    }
                 }
             '''
         }
