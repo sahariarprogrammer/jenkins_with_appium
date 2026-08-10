@@ -1,7 +1,8 @@
+```groovy
 pipeline {
-     agent {
+    agent {
         label 'agent2'
-     }
+    }
 
     stages {
 
@@ -11,120 +12,179 @@ pipeline {
             }
         }
 
-        stage('Check Python') {
+        stage('System Check') {
             steps {
-                bat 'python --version'
+                sh '''
+                    set -e
+
+                    echo "=========================================="
+                    echo "AGENT 2 - LINUX ENVIRONMENT"
+                    echo "=========================================="
+
+                    echo "[1] User"
+                    whoami
+
+                    echo "[2] Host"
+                    hostname
+
+                    echo "[3] Git"
+                    git --version
+
+                    echo "[4] Python"
+                    python3 --version
+
+                    echo "[5] pip"
+                    python3 -m pip --version
+
+                    echo "[6] Node"
+                    node --version
+
+                    echo "[7] npm"
+                    npm --version
+
+                    echo "[8] Appium"
+                    appium --version
+
+                    echo "[9] ADB"
+                    adb version
+                '''
             }
         }
 
-        stage('Check pip') {
+        stage('Check ADB Device') {
             steps {
-                bat 'python -m pip --version'
+                sh '''
+                    set -e
+
+                    echo "=========================================="
+                    echo "ADB DEVICES"
+                    echo "=========================================="
+
+                    adb devices
+                '''
             }
         }
 
         stage('Create Virtual Environment') {
             steps {
-                bat 'python -m venv .venv'
+                sh '''
+                    set -e
+
+                    echo "Creating Python virtual environment..."
+
+                    if [ ! -d ".venv" ]; then
+                        python3 -m venv .venv
+                    else
+                        echo ".venv already exists"
+                    fi
+
+                    .venv/bin/python --version
+                '''
             }
         }
 
         stage('Install Dependencies') {
             steps {
-                bat '.venv\\Scripts\\python -m pip install --upgrade pip'
-                bat '.venv\\Scripts\\python -m pip install -r requirements.txt'
+                sh '''
+                    set -e
+
+                    .venv/bin/python -m pip install --upgrade pip
+                    .venv/bin/python -m pip install -r requirements.txt
+                '''
             }
         }
 
-        stage('Check ADB') {
+        stage('Verify Appium Driver') {
             steps {
-                bat 'adb version'
-            }
-        }
+                sh '''
+                    set -e
 
-        stage('Check Device') {
-            steps {
-                bat 'adb devices'
+                    echo "=========================================="
+                    echo "APPIUM DRIVERS"
+                    echo "=========================================="
+
+                    appium driver list --installed
+
+                    echo "Checking UiAutomator2..."
+
+                    appium driver list --installed | grep -i uiautomator2
+                '''
             }
         }
 
         stage('Start Appium Servers') {
             steps {
-                powershell '''
-                    $ports = @(4723, 4725)
+                sh '''
+                    set -e
 
-                    foreach ($port in $ports) {
+                    echo "=========================================="
+                    echo "STARTING APPIUM SERVERS"
+                    echo "=========================================="
 
-                        $started = $false
+                    APPium_PORTS="4723 4725"
 
-                        for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    for PORT in $APPium_PORTS
+                    do
+                        echo "Starting Appium on port $PORT"
 
-                            Write-Host "Starting Appium on port $port - Attempt $attempt"
+                        nohup appium --port "$PORT" \
+                            > "appium-$PORT.log" 2>&1 &
 
-                            Start-Process appium.cmd -ArgumentList "--port $port"
+                        APPIUM_PID=$!
 
-                            # Give Appium up to 15 seconds to start
-                            for ($wait = 1; $wait -le 15; $wait++) {
+                        echo "$APPIUM_PID" > "appium-$PORT.pid"
 
-                                Start-Sleep -Seconds 1
+                        echo "Appium PID for port $PORT: $APPIUM_PID"
 
-                                $connection = Get-NetTCPConnection `
-                                    -LocalPort $port `
-                                    -State Listen `
-                                    -ErrorAction SilentlyContinue
+                        STARTED=false
 
-                                if ($connection) {
-                                    Write-Host "Appium server is ready on port $port"
-                                    $started = $true
-                                    break
-                                }
-                            }
-
-                            if ($started) {
+                        for ATTEMPT in $(seq 1 15)
+                        do
+                            if (echo > /dev/tcp/127.0.0.1/$PORT) >/dev/null 2>&1
+                            then
+                                echo "Appium server is ready on port $PORT"
+                                STARTED=true
                                 break
-                            }
+                            fi
 
-                            Write-Host "Appium failed to start on port $port"
+                            sleep 1
+                        done
 
-                            # Stop only the process using this Appium port
-                            $connection = Get-NetTCPConnection `
-                                -LocalPort $port `
-                                -State Listen `
-                                -ErrorAction SilentlyContinue
+                        if [ "$STARTED" != "true" ]
+                        then
+                            echo "Appium failed to start on port $PORT"
 
-                            if ($connection) {
-                                $appiumPid = $connection[0].OwningProcess
+                            echo "===== Appium log $PORT ====="
+                            cat "appium-$PORT.log" || true
 
-                                Write-Host "Stopping failed Appium process: $appiumPid"
+                            if kill -0 "$APPIUM_PID" 2>/dev/null
+                            then
+                                kill "$APPIUM_PID" || true
+                            fi
 
-                                Stop-Process -Id $appiumPid -Force
-                            }
+                            exit 1
+                        fi
+                    done
 
-                            Start-Sleep -Seconds 2
-                        }
-
-                        if (-not $started) {
-                            throw "Appium failed after 3 attempts on port $port."
-                        }
-                    }
+                    echo "All Appium servers started successfully."
                 '''
             }
         }
 
-
         stage('Run Appium Test') {
             steps {
-                bat '.venv\\Scripts\\python -m pytest -v --junitxml=test-results.xml --alluredir=allure-results'
-            }
-        }
+                sh '''
+                    set -e
 
-        stage('Generate Allure Report') {
-            steps {
-                allure(
-                    includeProperties: false,
-                    jdk: 'JDK21',
-                    results: [[path: 'allure-results']]
-                )
+                    echo "=========================================="
+                    echo "RUNNING APPIUM TESTS"
+                    echo "=========================================="
+
+                    .venv/bin/python -m pytest \
+                        -v \
+                        --junitxml=test-results.xml \
+                        --alluredir=allure-results
+                '''
             }
         }
     }
@@ -132,40 +192,61 @@ pipeline {
     post {
         always {
 
-            junit 'test-results.xml'
+            echo '=========================================='
+            echo 'APPIUM CLEANUP'
+            echo '=========================================='
+
+            sh '''
+                echo "Stopping Appium servers..."
+
+                for PORT in 4723 4725
+                do
+                    if [ -f "appium-$PORT.pid" ]
+                    then
+                        APPIUM_PID=$(cat "appium-$PORT.pid")
+
+                        echo "Port $PORT -> PID $APPIUM_PID"
+
+                        if kill -0 "$APPIUM_PID" 2>/dev/null
+                        then
+                            echo "Stopping Appium PID $APPIUM_PID"
+                            kill "$APPIUM_PID" || true
+
+                            sleep 2
+
+                            if kill -0 "$APPIUM_PID" 2>/dev/null
+                            then
+                                echo "Process still running; forcing termination"
+                                kill -9 "$APPIUM_PID" || true
+                            fi
+                        else
+                            echo "Appium PID $APPIUM_PID is not running."
+                        fi
+
+                        rm -f "appium-$PORT.pid"
+                    else
+                        echo "No PID file for port $PORT"
+                    fi
+                done
+
+                echo "Appium cleanup completed."
+            '''
+
+            junit allowEmptyResults: true,
+                  testResults: 'test-results.xml'
 
             archiveArtifacts(
-                artifacts: 'allure-results/**',
+                artifacts: 'allure-results/**,appium-*.log',
+                allowEmptyArchive: true,
                 fingerprint: true
             )
 
-            echo 'Cleaning up Appium servers...'
-
-            powershell '''
-                $ports = @(4723, 4725)
-
-                foreach ($port in $ports) {
-
-                    $connection = Get-NetTCPConnection `
-                        -LocalPort $port `
-                        -State Listen `
-                        -ErrorAction SilentlyContinue
-
-                    if ($connection) {
-
-                        $appiumPid = $connection[0].OwningProcess
-
-                        Write-Host "Stopping Appium process on port ${port}: $appiumPid"
-
-                        Stop-Process -Id $appiumPid -Force
-                    }
-                    else {
-                        Write-Host "Appium server on port ${port} is not running."
-                    }
-                }
-
-                Write-Host "Appium cleanup completed."
-            '''
+            allure(
+                includeProperties: false,
+                jdk: 'JDK21',
+                results: [[path: 'allure-results']]
+            )
         }
     }
 }
+```
