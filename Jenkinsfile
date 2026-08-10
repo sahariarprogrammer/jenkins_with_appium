@@ -88,7 +88,10 @@ pipeline {
                 sh '''
                     set -e
 
+                    echo "Upgrading pip..."
                     .venv/bin/python -m pip install --upgrade pip
+
+                    echo "Installing project dependencies..."
                     .venv/bin/python -m pip install -r requirements.txt
                 '''
             }
@@ -107,7 +110,13 @@ pipeline {
 
                     echo "Checking UiAutomator2..."
 
-                    appium driver list --installed | grep -i uiautomator2
+                    if appium driver list --installed | grep -qi uiautomator2
+                    then
+                        echo "UiAutomator2 driver is installed."
+                    else
+                        echo "ERROR: UiAutomator2 driver is not installed."
+                        exit 1
+                    fi
                 '''
             }
         }
@@ -121,14 +130,16 @@ pipeline {
                     echo "STARTING APPIUM SERVERS"
                     echo "=========================================="
 
-                    APPium_PORTS="4723 4725"
+                    APPIUM_PORTS="4723 4725"
 
-                    for PORT in $APPium_PORTS
+                    mkdir -p ci/logs
+
+                    for PORT in $APPIUM_PORTS
                     do
                         echo "Starting Appium on port $PORT"
 
                         nohup appium --port "$PORT" \
-                            > "appium-$PORT.log" 2>&1 &
+                            > "ci/logs/appium-$PORT.log" 2>&1 &
 
                         APPIUM_PID=$!
 
@@ -152,10 +163,10 @@ pipeline {
 
                         if [ "$STARTED" != "true" ]
                         then
-                            echo "Appium failed to start on port $PORT"
+                            echo "ERROR: Appium failed to start on port $PORT"
 
-                            echo "===== Appium log $PORT ====="
-                            cat "appium-$PORT.log" || true
+                            echo "========== Appium log =========="
+                            cat "ci/logs/appium-$PORT.log" || true
 
                             if kill -0 "$APPIUM_PID" 2>/dev/null
                             then
@@ -190,6 +201,7 @@ pipeline {
     }
 
     post {
+
         always {
 
             echo '=========================================='
@@ -199,7 +211,9 @@ pipeline {
             sh '''
                 echo "Stopping Appium servers..."
 
-                for PORT in 4723 4725
+                APPIUM_PORTS="4723 4725"
+
+                for PORT in $APPIUM_PORTS
                 do
                     if [ -f "appium-$PORT.pid" ]
                     then
@@ -210,6 +224,7 @@ pipeline {
                         if kill -0 "$APPIUM_PID" 2>/dev/null
                         then
                             echo "Stopping Appium PID $APPIUM_PID"
+
                             kill "$APPIUM_PID" || true
 
                             sleep 2
@@ -217,6 +232,7 @@ pipeline {
                             if kill -0 "$APPIUM_PID" 2>/dev/null
                             then
                                 echo "Process still running; forcing termination"
+
                                 kill -9 "$APPIUM_PID" || true
                             fi
                         else
@@ -225,18 +241,20 @@ pipeline {
 
                         rm -f "appium-$PORT.pid"
                     else
-                        echo "No PID file for port $PORT"
+                        echo "No PID file found for port $PORT"
                     fi
                 done
 
                 echo "Appium cleanup completed."
             '''
 
-            junit allowEmptyResults: true,
-                  testResults: 'test-results.xml'
+            junit(
+                allowEmptyResults: true,
+                testResults: 'test-results.xml'
+            )
 
             archiveArtifacts(
-                artifacts: 'allure-results/**,appium-*.log',
+                artifacts: 'allure-results/**,ci/logs/appium-*.log',
                 allowEmptyArchive: true,
                 fingerprint: true
             )
