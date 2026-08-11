@@ -35,16 +35,29 @@ stages {
                 echo "[5] pip"
                 python3 -m pip --version
 
-                echo "[6] Node"
+                echo "[6] Loading NVM"
+
+                export NVM_DIR="$HOME/.nvm"
+
+                if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+                    echo "ERROR: NVM not found at $NVM_DIR"
+                    exit 1
+                fi
+
+                . "$NVM_DIR/nvm.sh"
+
+                nvm use 20
+
+                echo "[7] Node"
                 node --version
 
-                echo "[7] npm"
+                echo "[8] npm"
                 npm --version
 
-                echo "[8] Appium"
+                echo "[9] Appium"
                 appium --version
 
-                echo "[9] ADB"
+                echo "[10] ADB"
                 adb version
             '''
         }
