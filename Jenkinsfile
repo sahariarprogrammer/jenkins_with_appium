@@ -1,7 +1,5 @@
 pipeline {
-     agent {
-        label 'agent2'
-     }
+    agent any
 
     stages {
 
@@ -50,67 +48,97 @@ pipeline {
 
         stage('Start Appium Servers') {
             steps {
-                powershell '''
-                    $ports = @(4723, 4725)
+                script {
 
-                    foreach ($port in $ports) {
+                    def ports = [4723, 4724]
 
-                        $started = $false
+                    // Start both Appium servers
+                    for (port in ports) {
+                        bat "start \"Appium-${port}\" appium --port ${port}"
+                    }
 
-                        for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    def allReady = false
 
-                            Write-Host "Starting Appium on port $port - Attempt $attempt"
+                    // Check both servers
+                    for (int attempt = 1; attempt <= 30; attempt++) {
 
-                            Start-Process appium.cmd -ArgumentList "--port $port"
+                        def failed = false
 
-                            # Give Appium up to 15 seconds to start
-                            for ($wait = 1; $wait -le 15; $wait++) {
+                        for (port in ports) {
 
-                                Start-Sleep -Seconds 1
+                            def result = bat(
+                                script: "curl -s http://127.0.0.1:${port}/status > nul",
+                                returnStatus: true
+                            )
 
-                                $connection = Get-NetTCPConnection `
-                                    -LocalPort $port `
-                                    -State Listen `
-                                    -ErrorAction SilentlyContinue
+                            if (result != 0) {
+                                failed = true
+                                echo "Appium ${port} is not ready."
+                            }
+                        }
 
-                                if ($connection) {
-                                    Write-Host "Appium server is ready on port $port"
-                                    $started = $true
-                                    break
+                        if (!failed) {
+                            allReady = true
+                            echo 'Both Appium servers are ready.'
+                            break
+                        }
+
+                        echo "Waiting for Appium... attempt ${attempt}/30"
+                        sleep(time: 2, unit: 'SECONDS')
+                    }
+
+                    // Retry both servers once
+                    if (!allReady) {
+
+                        echo 'Appium startup failed. Restarting both servers.'
+
+                        // Stop all Node.js processes
+                        bat(
+                            script: 'taskkill /F /IM node.exe',
+                            returnStatus: true
+                        )
+
+                        // Start both servers again
+                        for (port in ports) {
+                            bat "start \"Appium-${port}\" appium --port ${port}"
+                        }
+
+                        allReady = false
+
+                        // Check both again
+                        for (int attempt = 1; attempt <= 30; attempt++) {
+
+                            def failed = false
+
+                            for (port in ports) {
+
+                                def result = bat(
+                                    script: "curl -s http://127.0.0.1:${port}/status > nul",
+                                    returnStatus: true
+                                )
+
+                                if (result != 0) {
+                                    failed = true
                                 }
                             }
 
-                            if ($started) {
+                            if (!failed) {
+                                allReady = true
+                                echo 'Both Appium servers are ready after retry.'
                                 break
                             }
 
-                            Write-Host "Appium failed to start on port $port"
-
-                            # Stop only the process using this Appium port
-                            $connection = Get-NetTCPConnection `
-                                -LocalPort $port `
-                                -State Listen `
-                                -ErrorAction SilentlyContinue
-
-                            if ($connection) {
-                                $appiumPid = $connection[0].OwningProcess
-
-                                Write-Host "Stopping failed Appium process: $appiumPid"
-
-                                Stop-Process -Id $appiumPid -Force
-                            }
-
-                            Start-Sleep -Seconds 2
+                            echo "Waiting for retry... attempt ${attempt}/30"
+                            sleep(time: 2, unit: 'SECONDS')
                         }
 
-                        if (-not $started) {
-                            throw "Appium failed after 3 attempts on port $port."
+                        if (!allReady) {
+                            error 'Appium servers failed to start after retry.'
                         }
                     }
-                '''
+                }
             }
         }
-
 
         stage('Run Appium Test') {
             steps {
@@ -139,33 +167,12 @@ pipeline {
                 fingerprint: true
             )
 
-            echo 'Cleaning up Appium servers...'
+            echo 'Stopping Appium servers...'
 
-            powershell '''
-                $ports = @(4723, 4725)
-
-                foreach ($port in $ports) {
-
-                    $connection = Get-NetTCPConnection `
-                        -LocalPort $port `
-                        -State Listen `
-                        -ErrorAction SilentlyContinue
-
-                    if ($connection) {
-
-                        $appiumPid = $connection[0].OwningProcess
-
-                        Write-Host "Stopping Appium process on port ${port}: $appiumPid"
-
-                        Stop-Process -Id $appiumPid -Force
-                    }
-                    else {
-                        Write-Host "Appium server on port ${port} is not running."
-                    }
-                }
-
-                Write-Host "Appium cleanup completed."
-            '''
+            bat(
+                script: 'taskkill /F /IM node.exe',
+                returnStatus: true
+            )
         }
     }
 }
