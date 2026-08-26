@@ -20,14 +20,16 @@ def test_launch_app(server):
     options.ignore_hidden_api_policy_error = True
     options.no_reset = True
 
+    # Different UiAutomator2 system port for each device
+    if server == 4723:
+        options.system_port = 8201
+    else:
+        options.system_port = 8202
+
     driver = webdriver.Remote(
         f"http://127.0.0.1:{server}",
         options=options
     )
-
-    wait = WebDriverWait(driver, 10)
-
-    print(f"Running on Appium server {server}")
 
     elements = driver.find_elements(
         AppiumBy.ID,
