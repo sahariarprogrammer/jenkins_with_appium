@@ -52,60 +52,8 @@ pipeline {
 
                     def ports = [4723, 4724]
 
-                    // Start both Appium servers
-                    for (port in ports) {
-                        bat "start \"Appium-${port}\" appium --port ${port}"
-                    }
+                    def waitForAppium = { ports ->
 
-                    def allReady = false
-
-                    // Check both servers
-                    for (int attempt = 1; attempt <= 30; attempt++) {
-
-                        def failed = false
-
-                        for (port in ports) {
-
-                            def result = bat(
-                                script: "curl -s http://127.0.0.1:${port}/status > nul",
-                                returnStatus: true
-                            )
-
-                            if (result != 0) {
-                                failed = true
-                                echo "Appium ${port} is not ready."
-                            }
-                        }
-
-                        if (!failed) {
-                            allReady = true
-                            echo 'Both Appium servers are ready.'
-                            break
-                        }
-
-                        echo "Waiting for Appium... attempt ${attempt}/30"
-                        sleep(time: 2, unit: 'SECONDS')
-                    }
-
-                    // Retry both servers once
-                    if (!allReady) {
-
-                        echo 'Appium startup failed. Restarting both servers.'
-
-                        // Stop all Node.js processes
-                        bat(
-                            script: 'taskkill /F /IM node.exe',
-                            returnStatus: true
-                        )
-
-                        // Start both servers again
-                        for (port in ports) {
-                            bat "start \"Appium-${port}\" appium --port ${port}"
-                        }
-
-                        allReady = false
-
-                        // Check both again
                         for (int attempt = 1; attempt <= 30; attempt++) {
 
                             def failed = false
@@ -119,23 +67,56 @@ pipeline {
 
                                 if (result != 0) {
                                     failed = true
+                                    echo "Appium ${port} is not ready."
                                 }
                             }
 
                             if (!failed) {
-                                allReady = true
-                                echo 'Both Appium servers are ready after retry.'
-                                break
+                                return true
                             }
 
-                            echo "Waiting for retry... attempt ${attempt}/30"
+                            echo "Waiting for Appium... attempt ${attempt}/30"
                             sleep(time: 2, unit: 'SECONDS')
                         }
+
+                        return false
+                    }
+
+
+                    // Start both Appium servers
+                    for (port in ports) {
+                        bat "start \"Appium-${port}\" appium --port ${port}"
+                    }
+
+
+                    // Check initial startup
+                    def allReady = waitForAppium(ports)
+
+
+                    // Retry both servers once
+                    if (!allReady) {
+
+                        echo 'Appium startup failed. Restarting both servers.'
+
+                        bat(
+                            script: 'taskkill /F /IM node.exe',
+                            returnStatus: true
+                        )
+
+                        // Start both again
+                        for (port in ports) {
+                            bat "start \"Appium-${port}\" appium --port ${port}"
+                        }
+
+                        // Check retry
+                        allReady = waitForAppium(ports)
 
                         if (!allReady) {
                             error 'Appium servers failed to start after retry.'
                         }
                     }
+
+                    echo 'Both Appium servers are ready.'
                 }
             }
         }
