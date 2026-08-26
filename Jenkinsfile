@@ -52,13 +52,13 @@ pipeline {
 
                     def ports = [4723, 4724]
 
-                    def waitForAppium = { ports ->
+                    def waitForAppium = { serverports ->
 
                         for (int attempt = 1; attempt <= 30; attempt++) {
 
                             def failed = false
 
-                            for (port in ports) {
+                            for (port in serverports) {
 
                                 def result = bat(
                                     script: "curl -s http://127.0.0.1:${port}/status > nul",
