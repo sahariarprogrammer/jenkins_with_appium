@@ -123,7 +123,7 @@ pipeline {
 
         stage('Run Appium Test') {
             steps {
-                bat '.venv\\Scripts\\python -m pytest -v --junitxml=test-results.xml --alluredir=allure-results'
+                bat '.venv\\Scripts\\python -m pytest -v -n 2 --junitxml=test-results.xml --alluredir=allure-results'
             }
         }
 
