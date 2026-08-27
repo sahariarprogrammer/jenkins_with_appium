@@ -3,6 +3,11 @@ pipeline {
         label 'appium-agent-2'
     }
 
+    environment {
+        ANDROID_HOME = 'C:\\Users\\user\\AppData\\Local\\Android\\Sdk'
+        ANDROID_SDK_ROOT = 'C:\\Users\\user\\AppData\\Local\\Android\\Sdk'
+    }
+
     stages {
 
         stage('Checkout') {
@@ -11,15 +16,17 @@ pipeline {
             }
         }
 
-        stage('Check Python') {
+        stage('Check Environment') {
             steps {
-                bat 'python --version'
-            }
-        }
-
-        stage('Check pip') {
-            steps {
-                bat 'python -m pip --version'
+                bat '''
+                    echo ANDROID_HOME=%ANDROID_HOME%
+                    echo ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%
+                    python --version
+                    python -m pip --version
+                    adb version
+                    adb devices
+                    appium --version
+                '''
             }
         }
 
@@ -33,18 +40,6 @@ pipeline {
             steps {
                 bat '.venv\\Scripts\\python -m pip install --upgrade pip'
                 bat '.venv\\Scripts\\python -m pip install -r requirements.txt'
-            }
-        }
-
-        stage('Check ADB') {
-            steps {
-                bat 'adb version'
-            }
-        }
-
-        stage('Check Device') {
-            steps {
-                bat 'adb devices'
             }
         }
 
@@ -84,16 +79,15 @@ pipeline {
                         return false
                     }
 
-
                     // Start both Appium servers
                     for (port in ports) {
-                        bat "start \"Appium-${port}\" appium --port ${port}"
+                        bat """
+                            start "Appium-${port}" cmd /c "set ANDROID_HOME=%ANDROID_HOME% && set ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT% && appium --port ${port}"
+                        """
                     }
-
 
                     // Check initial startup
                     def allReady = waitForAppium(ports)
-
 
                     // Retry both servers once
                     if (!allReady) {
@@ -105,12 +99,12 @@ pipeline {
                             returnStatus: true
                         )
 
-                        // Start both again
                         for (port in ports) {
-                            bat "start \"Appium-${port}\" appium --port ${port}"
+                            bat """
+                                start "Appium-${port}" cmd /c "set ANDROID_HOME=%ANDROID_HOME% && set ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT% && appium --port ${port}"
+                            """
                         }
 
-                        // Check retry
                         allReady = waitForAppium(ports)
 
                         if (!allReady) {
@@ -123,9 +117,11 @@ pipeline {
             }
         }
 
-        stage('Run Appium Test') {
+        stage('Run Appium Tests') {
             steps {
-                bat '.venv\\Scripts\\python -m pytest -v -n 2 --junitxml=test-results.xml --alluredir=allure-results'
+                bat '''
+                    .venv\\Scripts\\python -m pytest -v -n 2 --junitxml=test-results.xml --alluredir=allure-results
+                '''
             }
         }
 
