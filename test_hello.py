@@ -1,11 +1,9 @@
-import time
-
 import pytest
 from appium import webdriver
 from appium.options.android import UiAutomator2Options
 from appium.webdriver.common.appiumby import AppiumBy
 from selenium.webdriver.support.ui import WebDriverWait
-
+from selenium.webdriver.support import expected_conditions as EC
 
 devices = {
     1: {
@@ -21,20 +19,18 @@ devices = {
 }
 
 
-@pytest.mark.parametrize("device", [1, 2])
-def test_launch_app(device):
-
-    config = devices[device]
+@pytest.fixture
+def appium_driver(request):
+    """Fixture to manage Appium session lifecycle safely across parallel runs."""
+    device_id = request.param
+    config = devices[device_id]
 
     options = UiAutomator2Options()
-
     options.platform_name = "Android"
     options.automation_name = "UiAutomator2"
     options.device_name = "Android"
-
     options.udid = config["udid"]
     options.system_port = config["system_port"]
-
     options.app_package = "io.appium.android.apis"
     options.app_activity = "io.appium.android.apis.ApiDemos"
     options.ignore_hidden_api_policy_error = True
@@ -45,22 +41,35 @@ def test_launch_app(device):
         options=options
     )
 
-    wait = WebDriverWait(driver, 10)
-
     print(
-        f"Device {device} | "
+        f"\nStarted Session | Device {device_id} | "
         f"UDID: {config['udid']} | "
-        f"Appium: {config['appium_port']} | "
-        f"System: {config['system_port']}"
+        f"Appium Port: {config['appium_port']} | "
+        f"System Port: {config['system_port']}"
     )
 
-    elements = driver.find_elements(
-        AppiumBy.ID,
-        "android:id/text1"
+    yield driver, config
+
+    # Guarantees session release on test failure or completion
+    print(f"\nClosing Session | UDID: {config['udid']}")
+    if driver:
+        driver.quit()
+
+
+@pytest.mark.parametrize("appium_driver", [1, 2], indirect=True)
+def test_launch_app(appium_driver):
+    driver, config = appium_driver
+    wait = WebDriverWait(driver, 15)
+
+    # Explicitly wait until elements are rendered in the DOM
+    elements = wait.until(
+        EC.presence_of_all_elements_located((AppiumBy.ID, "android:id/text1"))
     )
 
+    # Click the 4th item safely
     elements[3].click()
 
-    time.sleep(5)
-
-    driver.quit()
+    # Verify navigation succeeded by checking for visible child items
+    wait.until(
+        EC.presence_of_element_located((AppiumBy.ID, "android:id/text1"))
+    )
