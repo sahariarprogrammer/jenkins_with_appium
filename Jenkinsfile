@@ -4,8 +4,10 @@ pipeline {
     }
 
     environment {
-        ANDROID_HOME = 'C:\\Users\\user\\AppData\\Local\\Android\\Sdk'
-        ANDROID_SDK_ROOT = 'C:\\Users\\user\\AppData\\Local\\Android\\Sdk'
+        // Forward slashes prevent escaping issues and accidental trailing whitespace
+        ANDROID_HOME = 'C:/Users/user/AppData/Local/Android/Sdk'
+        ANDROID_SDK_ROOT = 'C:/Users/user/AppData/Local/Android/Sdk'
+        PATH = "${env.ANDROID_HOME}/platform-tools;${env.PATH}"
     }
 
     stages {
@@ -46,52 +48,40 @@ pipeline {
         stage('Start Appium Servers') {
             steps {
                 script {
-
                     def ports = [4723, 4724]
 
                     def waitForAppium = { serverports ->
-
                         for (int attempt = 1; attempt <= 30; attempt++) {
-
                             def failed = false
-
                             for (port in serverports) {
-
                                 def result = bat(
                                     script: "curl -s http://127.0.0.1:${port}/status > nul",
                                     returnStatus: true
                                 )
-
                                 if (result != 0) {
                                     failed = true
                                     echo "Appium ${port} is not ready."
                                 }
                             }
-
                             if (!failed) {
                                 return true
                             }
-
                             echo "Waiting for Appium... attempt ${attempt}/30"
                             sleep(time: 2, unit: 'SECONDS')
                         }
-
                         return false
                     }
 
-                    // Start both Appium servers
+                    // FIXED: Used quotes around SET statements so trailing space is not captured
                     for (port in ports) {
                         bat """
-                            start "Appium-${port}" cmd /c "set ANDROID_HOME=%ANDROID_HOME% && set ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT% && appium --port ${port}"
+                            start "Appium-${port}" cmd /k "set \\"ANDROID_HOME=%ANDROID_HOME%\\"&& set \\"ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%\\"&& appium --port ${port}"
                         """
                     }
 
-                    // Check initial startup
                     def allReady = waitForAppium(ports)
 
-                    // Retry both servers once
                     if (!allReady) {
-
                         echo 'Appium startup failed. Restarting both servers.'
 
                         bat(
@@ -101,7 +91,7 @@ pipeline {
 
                         for (port in ports) {
                             bat """
-                                start "Appium-${port}" cmd /c "set ANDROID_HOME=%ANDROID_HOME% && set ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT% && appium --port ${port}"
+                                start "Appium-${port}" cmd /k "set \\"ANDROID_HOME=%ANDROID_HOME%\\"&& set \\"ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%\\"&& appium --port ${port}"
                             """
                         }
 
@@ -138,11 +128,11 @@ pipeline {
 
     post {
         always {
-
             junit 'test-results.xml'
 
             archiveArtifacts(
                 artifacts: 'allure-results/**',
+                allowEmptyArchive: true,
                 fingerprint: true
             )
 
