@@ -1,17 +1,11 @@
 pipeline {
     agent {
-        label 'appium-agent-2'
+        label 'appium-agent-2' // Or any generic label like 'appium-agent'
     }
 
-    environment {
-        // Forward slashes prevent escaping issues and accidental trailing whitespace
-        ANDROID_HOME = 'C:/Users/user/AppData/Local/Android/Sdk'
-        ANDROID_SDK_ROOT = 'C:/Users/user/AppData/Local/Android/Sdk'
-        PATH = "${env.ANDROID_HOME}/platform-tools;${env.PATH}"
-    }
+    // DO NOT hardcode paths in environment {} block
 
     stages {
-
         stage('Checkout') {
             steps {
                 checkout scm
@@ -22,11 +16,9 @@ pipeline {
             steps {
                 bat '''
                     echo ANDROID_HOME=%ANDROID_HOME%
-                    echo ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%
+                    echo JAVA_HOME=%JAVA_HOME%
                     python --version
-                    python -m pip --version
                     adb version
-                    adb devices
                     appium --version
                 '''
             }
@@ -63,46 +55,23 @@ pipeline {
                                     echo "Appium ${port} is not ready."
                                 }
                             }
-                            if (!failed) {
-                                return true
-                            }
-                            echo "Waiting for Appium... attempt ${attempt}/30"
+                            if (!failed) return true
                             sleep(time: 2, unit: 'SECONDS')
                         }
                         return false
                     }
 
-                    // FIXED: Used quotes around SET statements so trailing space is not captured
                     for (port in ports) {
                         bat """
-                            start "Appium-${port}" cmd /k "set \\"ANDROID_HOME=%ANDROID_HOME%\\"&& set \\"ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%\\"&& appium --port ${port}"
+                            start "Appium-${port}" cmd /k "appium --port ${port}"
                         """
                     }
 
                     def allReady = waitForAppium(ports)
-
                     if (!allReady) {
-                        echo 'Appium startup failed. Restarting both servers.'
-
-                        bat(
-                            script: 'taskkill /F /IM node.exe',
-                            returnStatus: true
-                        )
-
-                        for (port in ports) {
-                            bat """
-                                start "Appium-${port}" cmd /k "set \\"ANDROID_HOME=%ANDROID_HOME%\\"&& set \\"ANDROID_SDK_ROOT=%ANDROID_SDK_ROOT%\\"&& appium --port ${port}"
-                            """
-                        }
-
-                        allReady = waitForAppium(ports)
-
-                        if (!allReady) {
-                            error 'Appium servers failed to start after retry.'
-                        }
+                        bat(script: 'taskkill /F /IM node.exe', returnStatus: true)
+                        error 'Appium servers failed to start.'
                     }
-
-                    echo 'Both Appium servers are ready.'
                 }
             }
         }
@@ -110,6 +79,7 @@ pipeline {
         stage('Run Appium Tests') {
             steps {
                 bat '''
+                    adb forward --remove-all
                     .venv\\Scripts\\python -m pytest -v -n 2 --junitxml=test-results.xml --alluredir=allure-results
                 '''
             }
@@ -117,9 +87,9 @@ pipeline {
 
         stage('Generate Allure Report') {
             steps {
+                // Inherits JAVA_HOME dynamically from whichever agent executes this step
                 allure(
                     includeProperties: false,
-                    jdk: 'JDK21',
                     results: [[path: 'allure-results']]
                 )
             }
@@ -129,19 +99,8 @@ pipeline {
     post {
         always {
             junit 'test-results.xml'
-
-            archiveArtifacts(
-                artifacts: 'allure-results/**',
-                allowEmptyArchive: true,
-                fingerprint: true
-            )
-
-            echo 'Stopping Appium servers...'
-
-            bat(
-                script: 'taskkill /F /IM node.exe',
-                returnStatus: true
-            )
+            archiveArtifacts(artifacts: 'allure-results/**', allowEmptyArchive: true)
+            bat(script: 'taskkill /F /IM node.exe', returnStatus: true)
         }
     }
 }
