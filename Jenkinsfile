@@ -1,5 +1,7 @@
 pipeline {
-    agent any
+    agent {
+        label 'appium-agent-2'
+    }
 
     stages {
 
